@@ -2,18 +2,33 @@ package com.indexing.service.retrieval;
 
 import com.indexing.service.embedding.EmbeddingProvider;
 import com.indexing.service.embedding.VectorText;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Service;
 
-import java.util.List;
+import java.util.*;
 
 // Finds the stored chunks that are closest in meaning to a question, inside one repository.
+// Mode 1 (default): vector search only.
+// Mode 2 (hybrid): vector search and PostgreSQL full-text search, merged with Reciprocal Rank Fusion.
 @Service
 public class ChunkRetrieverService {
 
     // Limits that protect the embedding model and the database from oversized requests.
     static final int MAX_QUESTION_CHARS = 1000;
     static final int MAX_LIMIT = 20;     // maximum chunks the caller can request
+
+    // How many candidates each search contributes before the lists are merged.
+    static final int CANDIDATES = 20;
+
+    // The standard constant for Reciprocal Rank Fusion
+    private static final int RRF_K = 60;
+
+    // Question words that carry no meaning for code search.
+    private static final Set<String> STOP_WORDS = Set.of(
+            "which", "what", "where", "when", "how", "the", "and", "for",
+            "are", "does", "that", "this", "with", "its", "into", "from");
 
     // query to search
     private static final String SEARCH_SQL = """
@@ -28,8 +43,57 @@ public class ChunkRetrieverService {
             LIMIT ?
             """;
 
+    // Hybrid search.
+    private static final String HYBRID_SQl = """
+            WITH semantic AS (
+                -- Search 1: meaning. Closest vectors first.
+                SELECT c.id, ROW_NUMBER() OVER (ORDER BY c.embedding <=> ?::vector) AS rnk
+                FROM code_chunks c
+                JOIN repositories r ON r.id = c.repository_id
+                WHERE r.user_login = ? AND r.github_owner = ? AND r.repo_name = ?
+                ORDER BY c.embedding <=> ?::vector
+                LIMIT ?
+            ),
+            keyword AS (
+                -- Search 2: exact words in the file path or the code. Best word match first.
+                SELECT c.id, ROW_NUMBER() OVER (ORDER BY ts_rank(
+                           to_tsvector('english', c.file_Path || ' ' || c.content),
+                           to_tsquery('english', ?)) DESC) AS rnk
+                FROM code_chunks c
+                JOIN repositories r ON r.id = c.repository_id
+                WHERE r.user_login = ? AND r.github_owner = ? AND r.repo_name = ?
+                  AND to_tsvector('english', c.file_Path || ' ' || c.content) @@ to_tsquery('english', ?)
+                ORDER BY rnk
+                LIMIT ?
+            ),
+            fused AS (
+                -- Merge: a chunk found by both searches gets both scores added.
+                SELECT COALESCE(s.id, k.id) AS id,
+                       COALESCE(1.0 / (60 + s.rnk), 0) + COALESCE(1.0 / (60 + k.rnk), 0) AS score
+                FROM semantic s
+                FULL OUTER JOIN keyword k ON s.id = k.id
+            )
+            SELECT c.id, c.file_path, c.start_line, c.end_line, c.content, -f.score AS distance
+            FROM fused f
+            JOIN code_chunks c ON c.id = f.id
+            ORDER BY f.score DESC
+            LIMIT ?
+            """;
+
+    private static final RowMapper<RetrievedChunk> MAPPER = (rs, rowNum) -> new RetrievedChunk(
+            rs.getLong("id"),
+            rs.getString("file_path"),
+            rs.getInt("start_line"),
+            rs.getInt("end_line"),
+            rs.getString("content"),
+            rs.getDouble("distance"));
+
     private final EmbeddingProvider embeddingProvider;
     private final JdbcTemplate jdbcTemplate;
+
+    // Off by default. Set DEVPILOT_RETRIEVAL_HYBRID=true to turn hybrid search on.
+    @Value("${devpilot.retrieval.hybrid:false}")
+    private boolean hybrid;
 
     // Constructor injection
     public ChunkRetrieverService(EmbeddingProvider embeddingProvider, JdbcTemplate jdbcTemplate) {
@@ -56,17 +120,40 @@ public class ChunkRetrieverService {
         float[] queryVector = embeddingProvider.embed(List.of(question.trim())).get(0);
         String vectorText = VectorText.toLiteral(queryVector);
 
-        // The "?" marks are filled in order: vector, userLogin, owner, name, vector again, limit.
+        String keywords = toKeywordQuery(question.trim(), githubOwner, repoName);
+
+        // If the question has no useful words use vector search alone.
+        if (hybrid && !keywords.isEmpty()) {
+            return jdbcTemplate.query(HYBRID_SQl, MAPPER,
+                    // Search 1:
+                    vectorText, userLogin, githubOwner, repoName, vectorText, CANDIDATES,
+                    // Search 2
+                    keywords, userLogin, githubOwner, repoName, keywords, CANDIDATES,
+                    // Final list size
+                    limit);
+        }
+
         return jdbcTemplate.query(
                 SEARCH_SQL,
-                (rs, rowNum) -> new RetrievedChunk(
-                        rs.getLong("id"),
-                        rs.getString("file_path"),
-                        rs.getInt("start_line"),
-                        rs.getInt("end_line"),
-                        rs.getString("content"),
-                        rs.getDouble("distance")),
+                MAPPER,
                 vectorText, userLogin, githubOwner, repoName, vectorText, limit
         );
+    }
+
+// ------ Turns a question into search words joined with " | " (OR). Only letters and digits are kept ------
+    // so the text is always safe for to_tsquery.
+    static String toKeywordQuery(String question, String owner, String name) {
+        Set<String> excluded = new HashSet<>();
+        for (String part : (owner + " " + name).toLowerCase(Locale.ROOT).split("[^a-z0-9]+")) {
+            excluded.add(part);
+        }
+
+        List<String> words = new ArrayList<>();
+        for (String word : question.toLowerCase(Locale.ROOT).split("[^a-z0-9]+")) {
+            if (word.length() >= 3 && !STOP_WORDS.contains(word) && !excluded.contains(word)) {
+                words.add(word);
+            }
+        }
+        return String.join(" | ", words);
     }
 }
