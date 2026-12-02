@@ -1,0 +1,13 @@
+# DevPilot evaluation set
+# Format: question | expected file name
+
+How does GitHub OAuth authentication work in devPilot? | SecurityConfig.java
+What happens when a user starts indexing a repository? | IndexingController.java
+How does devPilot prevent users from accessing another user's repository? | SessionIdentityFilter.java or IndexedRepositoryRepository.java
+What is the responsibility of the API Gateway? | application.properties
+How does the Indexing Service divide source code into chunks? | CodeChunker.java
+How are code embeddings stored? | PostgresChunkStore.java
+How does hybrid search retrieve relevant code? | ChunkRetrieverService.java
+How does the Chat Service communicate with Ollama? | OllamaLlmClient.java
+How does devPilot generate GitHub citations? | AnswerService.java
+What happens when a user asks a question about a repository that has not been indexed? | AnswerService.java
