@@ -8,6 +8,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.AssertionsForClassTypes.assertThatThrownBy;
 import static org.mockito.Mockito.verifyNoInteractions;
 
@@ -38,5 +39,65 @@ class ChunkRetrieverTest {
                 .isInstanceOf(IllegalArgumentException.class);
 
         verifyNoInteractions(jdbcTemplate);
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+    }
+
+    @Test
+    void keywordQueryDropsTheReposiotryName() {
+        assertThat(ChunkRetrieverService.toKeywordQuery("How does devPilot authenticate users?",
+                "Kunalsingh-Bais", "DevPilot"))
+                .isEqualTo("authenticate | users");
     }
 }

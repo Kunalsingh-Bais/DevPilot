@@ -58,7 +58,7 @@ class ChunkRetrieverEvaluationTest {
 
             int rank = 0;
             for (int i=0; i<results.size(); i++) {
-                if (matches(results.get(i).filePath(), evalCase.expectedFile())) {
+                if (matchesAny(results.get(i).filePath(), evalCase.expectedFile())) {
                     rank = i + 1;
                     break;
                 }
@@ -93,6 +93,16 @@ class ChunkRetrieverEvaluationTest {
 // ------ A match is the exact file, or a file whose path ends with "/" plus the expected name. ------
     private static boolean matches(String filePath, String expected) {
         return filePath.equals(expected) || filePath.endsWith("/" + expected);
+    }
+
+// ------ Accepts an expected value such as "A.java or B.java". Any one of the listed files counts as a hit. ------
+    private static boolean matchesAny(String filePath, String expectedSpec) {
+        for (String expected : expectedSpec.split("\\s+or\\s+")) {
+            if (matches(filePath, expected.trim())) {
+                return true;
+            }
+        }
+        return false;
     }
 
 // ------ Reads the evaluation file. Lines starting with "#" and empty lines are ignored ------
