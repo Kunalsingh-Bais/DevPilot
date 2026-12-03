@@ -28,8 +28,8 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 class ChatAnswerEvalTest {
 
     private static final String BASE_URL = "http://localhost:8083";
-    private static final String OWNER = "spring-projects";
-    private static final String REPO = "spring-petclinic";
+    private static final String OWNER = "Kunalsingh-Bais";
+    private static final String REPO = "DevPilot";
 
     private static final String EVAL_USER = "Kunalsingh-Bais";
 
@@ -79,7 +79,7 @@ class ChatAnswerEvalTest {
                 outcome = "ERROR";
             } else {
                 boolean cited = response.citations().stream()
-                        .anyMatch(c -> matches(c.filePath(), evalCase.expectedFile()));
+                        .anyMatch(c -> matchesAny(c.filePath(), evalCase.expectedFile()));
                 boolean notFound = response.answer().contains(PromptBuilder.NOT_FOUND_TEXT);
 
                 if (cited) {
@@ -131,6 +131,16 @@ class ChatAnswerEvalTest {
         return filePath.equals(expected) || filePath.endsWith("/" + expected);
     }
 
+    // Accepts an expected value such as "A.java or B.java". Any one of the listed files counts as a hit.
+    private static boolean matchesAny(String filePath, String expectedSpec) {
+        for (String expected : expectedSpec.split("\\s+or\\s+")) {
+            if (matches(filePath, expected.trim())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     // Checks whether a URL answers with 200. Never throws.
     private static boolean isUp(String url) {
         try {
@@ -147,7 +157,7 @@ class ChatAnswerEvalTest {
     private static List<EvalCase> loadCases() throws IOException {
         List<EvalCase> cases = new ArrayList<>();
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(
-                new ClassPathResource("chat/evaluation-questions.txt").getInputStream(),
+                new ClassPathResource("chat/evaluation-questions2.txt").getInputStream(),
                 StandardCharsets.UTF_8))) {
             String line;
             while ((line = reader.readLine()) != null) {
