@@ -1,11 +1,11 @@
 package com.chat.service.service;
 
-import com.chat.service.answer.CitationSupportChecker;
 import com.chat.service.answer.CitationValidator;
 import com.chat.service.client.IndexingServiceClient;
 import com.chat.service.client.IndexingServiceClient.RepositoryStatus;
 import com.chat.service.client.IndexingServiceClient.SearchHit;
 import com.chat.service.dto.AskResponse;
+import com.chat.service.dto.AskResponse.Citation;
 import com.chat.service.llm.LlmClient;
 import com.chat.service.prompt.LabeledChunk;
 import com.chat.service.prompt.PromptBuilder;
@@ -73,19 +73,11 @@ public class AnswerService {
         List<String> allowedLabels = labeled.stream().map(LabeledChunk::label).toList();
         CitationValidator.Result validated = CitationValidator.validate(rawAnswer, allowedLabels);
 
-        // Step 7: Keep a citation only when its sentence is supported by the cited chunk.
-        Map<String, String> chunkTextByLabel = new HashMap<>();
-        for (LabeledChunk l : labeled) {
-            chunkTextByLabel.put(l.label(), l.chunk().filePath() + " " + l.chunk().content());
-        }
-
-        CitationSupportChecker.Result supported = CitationSupportChecker.check(validated.text(), chunkTextByLabel);
-
         // Step 7: turn each used label into a link to the exact lines on GitHub
-        List<AskResponse.Citation> citations = new ArrayList<>();
-        for (String label : supported.keptLabels()) {
+        List<Citation> citations = new ArrayList<>();
+        for (String label : validated.usedLabels()) {
             SearchHit hit = findByLabel(labeled, label);
-            citations.add(new AskResponse.Citation(
+            citations.add(new Citation(
                     label,
                     hit.filePath(),
                     hit.startLine(),
@@ -93,20 +85,7 @@ public class AnswerService {
                     githubUrl(githubOwner, repoName, status.commitSha(), hit)));
         }
 
-        // List every chunk the search found, and mark the ones the answer cited
-        Set<String> keptSet = new HashSet<>(supported.keptLabels());
-        List<AskResponse.Source> sources = labeled.stream()
-                .map(l -> new AskResponse.Source(
-                        l.label(),
-                        l.chunk().filePath(),
-                        l.chunk().startLine(),
-                        l.chunk().endLine(),
-                        githubUrl(githubOwner, repoName, status.commitSha(), l.chunk()),
-                        keptSet.contains(l.label())))
-                .toList();
-
-        boolean grounded = !citations.isEmpty();
-        return new AskResponse(supported.text(), status.commitSha(), citations, sources, grounded);
+        return new AskResponse(validated.text(), status.commitSha(), citations, List.of(), !citations.isEmpty());
     }
 
     // Finds the chunk that carries a given label. The label always exists, because we validated it.
