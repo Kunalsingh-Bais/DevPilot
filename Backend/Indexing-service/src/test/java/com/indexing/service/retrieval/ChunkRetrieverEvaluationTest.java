@@ -22,8 +22,8 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 class ChunkRetrieverEvaluationTest {
 
     private static final String EVAL_USER = "Kunalsingh-Bais";
-    private static final String GITHUB_OWNER = "spring-projects";
-    private static final String REPO_NAME = "spring-petclinic";
+    private static final String GITHUB_OWNER = "Kunalsingh-Bais";
+    private static final String REPO_NAME = "DevPilot";
 
     // A question is a hit when the expected file appears among the top results.
     private static final int TOP_K = 5;
@@ -110,7 +110,7 @@ class ChunkRetrieverEvaluationTest {
         List<EvalCase> cases = new ArrayList<>();
 
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(
-                new ClassPathResource("retrieval/evaluation-questions.txt").getInputStream(),
+                new ClassPathResource("retrieval/evaluation-questions2.txt").getInputStream(),
                 StandardCharsets.UTF_8
         ))) {
             String line;
