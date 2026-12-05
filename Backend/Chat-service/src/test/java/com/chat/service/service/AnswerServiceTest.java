@@ -13,7 +13,6 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
@@ -88,5 +87,22 @@ class AnswerServiceTest {
         assertThat(response.citations().get(0).githubUrl()).isEqualTo(
                 "https://github.com/spring-projects/spring-petclinic/blob/" + SHA
                         + "/src/OwnerController.java#L84-L131");
+    }
+
+    @Test
+    void notFoundAnswerHasNoCitations() {
+        when(indexingServiceClient.getStatus(USER, GITHUB_OWNER, REPO_NAME))
+                .thenReturn(new RepositoryStatus(1L, GITHUB_OWNER, REPO_NAME, "COMPLETED", SHA, null));
+        when(indexingServiceClient.search(USER, GITHUB_OWNER, REPO_NAME, QUESTION, 8)).thenReturn(List.of(
+                new SearchHit(1L, "src/OwnerController.java", 84, 131, "code A", 0.38)));
+
+        // The model says "not found" but still adds a marker.
+        LlmClient model = (system, user) -> PromptBuilder.NOT_FOUND_TEXT + " [C1]";
+
+        AskResponse response = new AnswerService(indexingServiceClient, model).ask(USER, GITHUB_OWNER, REPO_NAME, QUESTION);
+
+        assertThat(response.answer()).isEqualTo(PromptBuilder.NOT_FOUND_TEXT);
+        assertThat(response.citations()).isEmpty();
+        assertThat(response.grounded()).isFalse();
     }
 }

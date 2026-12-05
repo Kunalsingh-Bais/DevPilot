@@ -73,9 +73,14 @@ public class AnswerService {
         List<String> allowedLabels = labeled.stream().map(LabeledChunk::label).toList();
         CitationValidator.Result validated = CitationValidator.validate(rawAnswer, allowedLabels);
 
+        // A "not found" answer must not carry citations, even when the model added some.
+        boolean notFound = validated.text().contains(PromptBuilder.NOT_FOUND_TEXT);
+        String answerText = notFound ? PromptBuilder.NOT_FOUND_TEXT : validated.text();
+        List<String> citedLabels = notFound ? List.of() : validated.usedLabels();
+
         // Step 7: turn each used label into a link to the exact lines on GitHub
         List<Citation> citations = new ArrayList<>();
-        for (String label : validated.usedLabels()) {
+        for (String label : citedLabels) {
             SearchHit hit = findByLabel(labeled, label);
             citations.add(new Citation(
                     label,
@@ -85,7 +90,19 @@ public class AnswerService {
                     githubUrl(githubOwner, repoName, status.commitSha(), hit)));
         }
 
-        return new AskResponse(validated.text(), status.commitSha(), citations, List.of(), !citations.isEmpty());
+        // Step 8: Every chunk the search returned is listed; mark only the cited ones
+        Set<String> citedSet = new HashSet<>(citedLabels);
+        List<AskResponse.Source> sources = labeled.stream()
+                .map(l -> new AskResponse.Source(
+                        l.label(),
+                        l.chunk().filePath(),
+                        l.chunk().startLine(),
+                        l.chunk().endLine(),
+                        githubUrl(githubOwner, repoName, status.commitSha(), l.chunk()),
+                        citedSet.contains(l.label())))
+                .toList();
+
+        return new AskResponse(answerText, status.commitSha(), citations, sources, !citations.isEmpty());
     }
 
     // Finds the chunk that carries a given label. The label always exists, because we validated it.
