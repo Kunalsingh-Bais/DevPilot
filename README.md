@@ -1,7 +1,7 @@
 # DevPilot
 
 DevPilot is a local AI assistant for understanding a GitHub repository. You sign in with GitHub, index a public repository, and ask questions in plain English.
-Each answer is based on the code that was retrieved, and each citation links to the excat lines on GitHub at the commit that was indexed.
+Each answer is based on the code that was retrieved, and each citation links to the exact lines on GitHub at the commit that was indexed.
 
 This is a learning and portfolio project. It is not production software. The limits are listed below.
 
@@ -15,7 +15,7 @@ API Gateway (8095)
    |  1. removes any X-DevPilot-User header the browser sent
    |  2. checks the session cookie with auth-service
    |  3. adds X-DevPilot-User: <github login>, or returns 401
-   |--- /api/auth/**, /login/outh2/**  ─► Auth Service (8084)  GitHub OAuth login, session, /me, logout
+   |--- /api/auth/**, /login/oauth2/**  ─► Auth Service (8084)  GitHub OAuth login, session, /me, logout
    |--- /api/repos/**                  ─► Repository Service (8081)  GitHub REST API (public repos only)
    |--- /api/indexing/**               ─► Indexing Service (8082)    jobs, chunking, embeddings, search
    |--- /api/chat/**                   ─► Chat Service (8083)        prompt, chat model, citations
@@ -24,19 +24,19 @@ API Gateway (8095)
                     ▼                                        ▼
          PostgreSQL 16 + pgvector (Docker, 5433)       Ollama (11434)
          repositories, code_chunks, vectors            nomic-embed-text (embeddings)
-                                                       qwen2.5-coder:1.5b (chat)
+                                                       qwen2.5:3b (chat)
 ```
 
 ### What each service does
 
-| Service            | Port | Responsibility                                                                                                           |
-|--------------------|------|--------------------------------------------------------------------------------------------------------------------------|
-| Angular frontend   | 4200 | Login page, dashboard, chat screen, sign-out                                                                             |
-| API Gateway        | 8095 | Single entry point. Checks the session and sets the trusted user header                                                  |
-| Auth Service       | 8084 | GitHub OAuth login (OAuth App, `read:user` scope only), session cookie, logout with CSRF protection                      |
-| Repository Service | 8081 | The only service that calls GitHub. Lists repositories, file lists, and file contents. Enforce size and binary-file rule |
-| Indexing Service   | 8082 | Background indexing jobs, file filtering, chunking with line numbers, embeddings, pgvector storage, similarity search    |
-| Chat Service       | 8083 | Gets the top code chunks, builds a prompt with labelled excerpts, validates citation labels, builds GitHub links         |
+| Service            | Port | Responsibility                                                                                                             |
+|--------------------|------|----------------------------------------------------------------------------------------------------------------------------|
+| Angular frontend   | 4200 | Login page, dashboard, chat screen, sign-out                                                                               |
+| API Gateway        | 8095 | Single entry point. Checks the session and sets the trusted user header                                                    |
+| Auth Service       | 8084 | GitHub OAuth login (OAuth App, `read:user` scope only), session cookie, logout with CSRF protection                        |
+| Repository Service | 8081 | The only service that calls GitHub. Lists repositories, file lists, and file contents. Enforces size and binary-file rules |
+| Indexing Service   | 8082 | Background indexing jobs, file filtering, chunking with line numbers, embeddings, pgvector storage, similarity search      |
+| Chat Service       | 8083 | Gets the top code chunks, builds a prompt with labelled excerpts, validates citation labels, builds GitHub links           |
 
 ##  Key decisions
 
@@ -60,33 +60,64 @@ Each indexed repository belongs to one GitHub user (`user_login`). The gateway d
 
 ## Scores and experiments
 
-These numbers were measured on `spring-projects/spring-petclinic` with a 10-question set. The questions are in `Indexing-service/src/test/resources/retrieval/eval-questions.txt`.
+Ten questions per repository. Retrieval counts a hit when the expected file is in the top 5 results. Chat strict counts a hit when the expected file is cited. Chat reviewed counts an answer as correct when it is right about the code, whatever file it cites.
 
-| Measure          | Score   | What it checks                                                               |
-|------------------|---------|------------------------------------------------------------------------------|
-| Retrieval, top 5 | 8 of 10 | The expected file appears in the top 5 search results                        |
-| Chat citations   | 5 of 10 | The answer cites the expected file (strict: other citations count as misses) |
+| Measure | Repository | Result | Notes |
+|---|---|--------|---|
+| Retrieval, vector only | DevPilot | 3/10   | |
+| Retrieval, hybrid | DevPilot | 7/10   | Current default |
+| Retrieval, hybrid | spring-petclinic | 8/10   | Measured on the final code |
+| Chat, strict | DevPilot | 7/10   | Measured before the test-fixture filter. Re-measure |
+| Chat, reviewed | DevPilot | 7/10   | Counted by reading each answer |
+| Chat, strict | spring-petclinic | 8/10   | With qwen2.5:3b |
 
-| Experiment                                                                        | Result                                       | Decision                            |
-|-----------------------------------------------------------------------------------|----------------------------------------------|-------------------------------------|
-| Query prefix `search query:` for nomic-embed-text                                 | No improvement                               | Removed                             |
-| File path added before embedding each chunk                                       | Retrieval 7 -> 8 of 10                       | Kept                                |
-| Strict citation format and a repeated citation rule in the prompt                 | Chat 0 -> 5 of 10                            | Kept                                |
-| Hybrid search (vector + PostgreSQL full-text, merged with Reciprocal Rank Fusion) | Retrieval stayed 8 of 10, chat dropped 5 → 3 | Reverted                            |
-| Chat context of 8 chunks instead of 5                                             | Used for the 5 of 10 result                  | See `TOP_K` in `AnswerService.java` |
+**Read these numbers with care.** The DevPilot expected-file labels were corrected once, after the first run (`ChunkRetrieverService.java` to `ChunkRetriever.java`, `application.yml` to `application.properties`, `CodeChunkRepository.java` to `PostgresChunkStore.java`). So the DevPilot scores are optimistic. A held-out question set would give a fairer measure.
 
-The hybrid experiment is kept in git history, so the revert is visible. A 10-question set is small, so one question changes the score by 10 points. These numbers show direction, not a precise measure of quality.
+Every change was measured before it was kept.
+
+| Experiment | Result | Decision |
+|---|---|---|
+| Query prefix `search_query:` on nomic-embed-text | No improvement | Reverted |
+| File path added before embedding each chunk | Petclinic retrieval 7 to 8/10 | Kept |
+| Stricter citation format in the prompt | Chat 0 to 5/10 | Kept |
+| Hybrid search, first version (vector plus full-text, Reciprocal Rank Fusion) | Petclinic chat 5 to 3/10 | Reverted |
+| Hybrid search, second version (repository name removed from keyword query) | DevPilot retrieval 3 to 7/10, chat 2 to 3/10 | Kept as default; petclinic check recorded above |
+| Sentence-level word-overlap citation checker | Chat 5 to 3/10 | Reverted, because it removed correct citations |
+| Softened refusal rule | Not-found rose 3 to 4, score 4 to 2/10 | Reverted |
+| Example-based rules with a neutral example | Not-found fell 4 to 0 | Kept |
+| Test fixtures excluded from indexing | Evaluation text no longer cited as evidence | Kept as a correctness fix |
+
+## Evaluation
+
+Retrieval (top 5, DevPilot):
+
+```powershell
+.\mvnw.cmd test -Dtest=ChunkRetrieverEvaluationTest -Deval.owner=Kunalsingh-Bais -Deval.repo=DevPilot -Deval.user=YOUR_LOGIN
+```
+
+Retrieval (top 5, petclinic, default target):
+
+```powershell
+.\mvnw.cmd test -Dtest=ChunkRetrieverEvaluationTest
+```
+
+Chat, opt-in, needs all services running:
+
+```powershell
+.\mvnw.cmd test -Dtest=ChatAnswerEvalTest -DchatEval=true -Deval.owner=Kunalsingh-Bais -Deval.repo=DevPilot -Deval.user=YOUR_LOGIN
+```
+
+Check the index before judging a score. A stale index scores against code that has changed. Re-index after each code change that affects the repository being measured.
 
 ## Limits
 
-- **Trust between services is by header.** Any client that can reach a backend port can send `X-DevPilot-User`. The gateway protects this only for traffic that goes through it. Production would need services that accept only gateway traffic (a shared secret or signed tokens).
-- **One shared GitHub token.** Repository calls use `GITHUB_TOKEN`, so all users share one rate limit (5,000 requests per hour). Each file costs one request, so a large repository can exhaust it.
-- **Public repositories only.** The OAuth scope is `read:user`, and repo-service reads only public data. Private repositories need a GitHub App.
-- **Size limits.** Max 500 files, 2,000 chunks, and 200 KB per file. Files that are binary, not UTF-8, or too large are skipped.
-- **Small local model.** `qwen2.5-coder:1.5b` misses some citations. A 3B model is the next thing to measure, using the chat evaluation.
-- **Indexing runs in the same process.** A job that was running during a crash is marked FAILED at the next startup, so it can be started again.
-- **No streaming and no chat history.** Each answer is returned all at once, and each question stands alone.
-- **Not tested with several real users.** Isolation is covered by automated tests and by calls with a different header, but not with a second GitHub account.
+- **Measured on a small, partly tuned set.** Ten questions means one question is 10 points. Runs on identical code vary by 1 to 2 points.
+- **Keyword matching is weak on class names.** A question about "chunks" does not match `CodeChunker`, because PostgreSQL treats the camel-case name as one word.
+- **Correct answers can cite the wrong file.** The model sometimes cites a README for a code question. The reviewed score counts these as correct; the strict score does not.
+- **Citations are checked for existence, not for content.** The code confirms that a label was given to the model, not that the sentence is supported by it. A word-overlap check was tried and removed correct citations.
+- **The chat model is a 3B model on a 4 GB GPU.** It is the quality ceiling for this machine.
+- **Trust between services is by header.** See the header-trust limit below.
+- **Public repositories only**, with one shared `GITHUB_TOKEN` rate limit.
 
 ## Prerequisites
 
@@ -96,13 +127,13 @@ The hybrid experiment is kept in git history, so the revert is visible. A 10-que
 ## Setup
 
 1. **Database.** From `infra/`, run `docker compose up -d`. The database listens on host port 5433.
-2. **Models.** Run `ollama pull nomic-embed-text` and `ollama pull qwen2.5-coder:1.5b`.
+2. **Models.** Run `ollama pull nomic-embed-text` and `ollama pull qwen2.5:3b`.
 3. **Environment variables.** Set these in each service's run configuration. Never commit them.
     - `GITHUB_TOKEN` for repo-service
     - `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` for auth-service
 4. **Start the services**, in this order: `repo-service` (8081), `indexing-service` (8082), `chat-service` (8083), `auth-service` (8084), `api-gateway` (8095).
 5. **Start the frontend.** From `frontend/`, run `ng serve`, then open `http://localhost:4200`.
-6. **Sign in**, then on the dashboard type an githubOwner and repository name click **Index**. Wait until the status shows Ready, then ask a question. Repositories you index stay in your list after a refresh.
+6. **Sign in**, then on the dashboard enter a githubOwner and repository name click **Index**. Wait until the status shows Ready, then ask a question. Repositories you index stay in your list after a refresh.
 
 ## Testing
 
@@ -150,5 +181,4 @@ DevPilot/
 - Per-user GitHub tokens, or a GitHub App for private repositories.
 - Services that accept only gateway traffic, using a shared secret or signed JWTs.
 - Streaming answers over Server-Sent Events.
-- A 3B chat model, measured with the chat evaluation.
 - Docker images for every service, and a full Docker Compose setup.
