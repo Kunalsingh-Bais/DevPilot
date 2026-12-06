@@ -110,7 +110,7 @@ class ChunkRetrieverEvaluationTest {
         List<EvalCase> cases = new ArrayList<>();
 
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(
-                new ClassPathResource("retrieval/evaluation-questions2.txt").getInputStream(),
+                new ClassPathResource("retrieval/holdout-questions.txt").getInputStream(),
                 StandardCharsets.UTF_8
         ))) {
             String line;

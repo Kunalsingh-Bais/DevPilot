@@ -157,7 +157,7 @@ class ChatAnswerEvalTest {
     private static List<EvalCase> loadCases() throws IOException {
         List<EvalCase> cases = new ArrayList<>();
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(
-                new ClassPathResource("chat/evaluation-questions2.txt").getInputStream(),
+                new ClassPathResource("chat/holdout-questions.txt").getInputStream(),
                 StandardCharsets.UTF_8))) {
             String line;
             while ((line = reader.readLine()) != null) {

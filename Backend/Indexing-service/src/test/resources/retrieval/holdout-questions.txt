@@ -1,0 +1,13 @@
+# Held-out DevPilot evaluation set.
+# Format: question | expected file name
+
+Which code restores indexing jobs that were interrupted when the service restarted? | StuckJobRecoveryService.java
+Where does the system check a GitHub username before using it in a URL? | GithubInputRules.java
+Which class decides whether a repository file is worth indexing, based on its path and size? | FileFilter.java
+Which class calls the Ollama server to turn text into vectors? | OllamaEmbeddingProvider.java
+Where are citation labels that the model invented removed from an answer? | CitationValidator.java
+Which class assembles the labeled code excerpts and rules sent to the chat model? | PromptBuilder.java
+Where is the maximum size of a single repository file enforced? | FileContentService.java
+Which class lists the files of a GitHub repository at its latest commit? | RepositoryService.java
+Which Angular service sends the request that starts indexing a repository? | indexing.service.ts
+Which Angular guard stops signed-out users from opening the dashboard? | auth-guard.ts

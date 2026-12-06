@@ -62,30 +62,34 @@ Each indexed repository belongs to one GitHub user (`user_login`). The gateway d
 
 Ten questions per repository. Retrieval counts a hit when the expected file is in the top 5 results. Chat strict counts a hit when the expected file is cited. Chat reviewed counts an answer as correct when it is right about the code, whatever file it cites.
 
-| Measure | Repository | Result | Notes |
-|---|---|--------|---|
-| Retrieval, vector only | DevPilot | 3/10   | |
-| Retrieval, hybrid | DevPilot | 7/10   | Current default |
-| Retrieval, hybrid | spring-petclinic | 8/10   | Measured on the final code |
-| Chat, strict | DevPilot | 7/10   | Measured before the test-fixture filter. Re-measure |
-| Chat, reviewed | DevPilot | 7/10   | Counted by reading each answer |
-| Chat, strict | spring-petclinic | 8/10   | With qwen2.5:3b |
+| Measure                     | Repository       | Result | Notes                                               |
+|-----------------------------|------------------|--------|-----------------------------------------------------|
+| Retrieval, vector only      | DevPilot         | 3/10   |                                                     |
+| Retrieval, hybrid           | DevPilot         | 7/10   | Current default                                     |
+| Retrieval, hybrid           | spring-petclinic | 8/10   | Measured on the final code                          |
+| Chat, strict                | DevPilot         | 7/10   | Measured before the test-fixture filter. Re-measure |
+| Chat, reviewed              | DevPilot         | 7/10   | Counted by reading each answer                      |
+| Chat, strict                | spring-petclinic | 8/10   | With qwen2.5:3b                                     |
+| Retrieval, hybrid, held-out | DevPilot	      | 9/10   | Written before any runs, never used for tuning      |
+| Chat, strict, held-out      | DevPilot         | 6/10   | Same set, same index                                |
+| Chat, reviewed, held-out    | DevPilot         | 7/10   | Count from reading each answer                      |
 
 **Read these numbers with care.** The DevPilot expected-file labels were corrected once, after the first run (`ChunkRetrieverService.java` to `ChunkRetriever.java`, `application.yml` to `application.properties`, `CodeChunkRepository.java` to `PostgresChunkStore.java`). So the DevPilot scores are optimistic. A held-out question set would give a fairer measure.
+The held-out set was written before any retrieval or chat runs and was not used for tuning. It is a fairer measure than the tuned set, but ten questions are still a small sample, and both sets were measured on one index.
 
 Every change was measured before it was kept.
 
-| Experiment | Result | Decision |
-|---|---|---|
-| Query prefix `search_query:` on nomic-embed-text | No improvement | Reverted |
-| File path added before embedding each chunk | Petclinic retrieval 7 to 8/10 | Kept |
-| Stricter citation format in the prompt | Chat 0 to 5/10 | Kept |
-| Hybrid search, first version (vector plus full-text, Reciprocal Rank Fusion) | Petclinic chat 5 to 3/10 | Reverted |
-| Hybrid search, second version (repository name removed from keyword query) | DevPilot retrieval 3 to 7/10, chat 2 to 3/10 | Kept as default; petclinic check recorded above |
-| Sentence-level word-overlap citation checker | Chat 5 to 3/10 | Reverted, because it removed correct citations |
-| Softened refusal rule | Not-found rose 3 to 4, score 4 to 2/10 | Reverted |
-| Example-based rules with a neutral example | Not-found fell 4 to 0 | Kept |
-| Test fixtures excluded from indexing | Evaluation text no longer cited as evidence | Kept as a correctness fix |
+| Experiment                                                                   | Result                                       | Decision                                        |
+|------------------------------------------------------------------------------|----------------------------------------------|-------------------------------------------------|
+| Query prefix `search_query:` on nomic-embed-text                             | No improvement                               | Reverted                                        |
+| File path added before embedding each chunk                                  | Petclinic retrieval 7 to 8/10                | Kept                                            |
+| Stricter citation format in the prompt                                       | Chat 0 to 5/10                               | Kept                                            |
+| Hybrid search, first version (vector plus full-text, Reciprocal Rank Fusion) | Petclinic chat 5 to 3/10                     | Reverted                                        |
+| Hybrid search, second version (repository name removed from keyword query)   | DevPilot retrieval 3 to 7/10, chat 2 to 3/10 | Kept as default; petclinic check recorded above |
+| Sentence-level word-overlap citation checker                                 | Chat 5 to 3/10                               | Reverted, because it removed correct citations  |
+| Softened refusal rule                                                        | Not-found rose 3 to 4, score 4 to 2/10       | Reverted                                        |
+| Example-based rules with a neutral example                                   | Not-found fell 4 to 0                        | Kept                                            |
+| Test fixtures excluded from indexing                                         | Evaluation text no longer cited as evidence  | Kept as a correctness fix                       |
 
 ## Evaluation
 
