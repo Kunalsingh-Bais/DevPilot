@@ -12,7 +12,7 @@ import java.util.NoSuchElementException;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-@SpringBootTest
+@SpringBootTest(properties = "devpilot.gateway-secret=test-secret")
 public class UserIsolationTest {
 
     private static final String GITHUB_OWNER = "isolation-test-owner";

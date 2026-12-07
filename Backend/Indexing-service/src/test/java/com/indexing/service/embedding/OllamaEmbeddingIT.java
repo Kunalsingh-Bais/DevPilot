@@ -15,7 +15,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 // Calls the real nomic-embed-text model through Ollama.
 // If Ollama is not running, every test in this class is skipped instead of failing.
-@SpringBootTest
+@SpringBootTest(properties = "devpilot.gateway-secret=test-secret")
 class OllamaEmbeddingIT {
 
     @Autowired

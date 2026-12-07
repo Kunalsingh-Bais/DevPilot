@@ -18,7 +18,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 // Measures retrieval quality against the real database and the real Ollama model.
 // It reports HIT or MISS for each question, then checks that enough questions hit.
-@SpringBootTest
+@SpringBootTest(properties = "devpilot.gateway-secret=test-secret")
 class ChunkRetrieverEvaluationTest {
 
     private static final String EVAL_USER = "Kunalsingh-Bais";

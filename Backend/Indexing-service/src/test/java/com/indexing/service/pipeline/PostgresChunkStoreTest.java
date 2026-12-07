@@ -19,7 +19,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 // Runs against the real PostgreSQL + pgvector database from Docker.
 // Each test creates its own temporary repository, so it never touches real data.
-@SpringBootTest
+@SpringBootTest(properties = "devpilot.gateway-secret=test-secret")
 class PostgresChunkStoreTest {
 
     private static final int DIMENSIONS = 768;
