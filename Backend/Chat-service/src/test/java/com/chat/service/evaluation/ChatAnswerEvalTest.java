@@ -44,6 +44,11 @@ class ChatAnswerEvalTest {
         assumeTrue(isUp(BASE_URL + "/actuator/health"),
                 "chat-service is not running on port 8083, so the evaluation is skipped.");
 
+        String secret = System.getenv("GATEWAY_SHARED_SECRET");
+
+        assumeTrue(secret != null && !secret.isBlank(),
+                "Set GATEWAY_SHARED_SECRET in this PowerShell window to run the chat evaluation.");
+
         // Chat calls can take a minute or more on a CPU-heavy machine, so allow a long read timeout.
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(Duration.ofSeconds(5));
@@ -66,6 +71,7 @@ class ChatAnswerEvalTest {
                 response = client.post()
                         .uri("/api/chat/ask")
                         .header("X-DevPilot-User", EVAL_USER)
+                        .header("X-Gateway-Secret", secret)
                         .contentType(MediaType.APPLICATION_JSON)
                         .body(new AskRequest(OWNER, REPO, evalCase.question()))
                         .retrieve()

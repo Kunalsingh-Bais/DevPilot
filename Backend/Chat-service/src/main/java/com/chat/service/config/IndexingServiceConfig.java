@@ -13,7 +13,8 @@ import java.time.Duration;
 public class IndexingServiceConfig {
 
     @Bean
-    RestClient indexingServiceRestClient(@Value("${devpilot.indexing-service.base-url}") String baseUrl) {
+    RestClient indexingServiceRestClient(@Value("${devpilot.indexing-service.base-url}") String baseUrl,
+                                         @Value("${devpilot.gateway-secret}") String gatewaySecret) {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
 
         // Wait for indexing-service to accept the connection
@@ -25,6 +26,8 @@ public class IndexingServiceConfig {
         return RestClient.builder()
                 .baseUrl(baseUrl)
                 .requestFactory(factory)
+                // Every call to indexing-service carries the secret, so indexing-service accepts it.
+                .defaultHeader("X-Gateway-Secret", gatewaySecret)
                 .build();
     }
 }
