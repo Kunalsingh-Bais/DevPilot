@@ -88,4 +88,22 @@ public class RepositoryService {
 
         return new RepositoryFileResponse(githubOwner, repoName, branch, commit.sha(), files);
     }
+
+// ------ Method 3: Returns the SHA of the newest commit on the default branch ------
+    // It costs two GitHub requests: one for the repository, one for the branch head.
+    public String latestCommitSha(String githubOwner, String repoName) {
+        GithubInputRules.requireOwner(githubOwner);
+        GithubInputRules.requireRepositoryName(repoName);
+
+        GithubRepository repo = githubClient.getRepository(githubOwner, repoName);
+        String branch = repo.defaultBranch();
+
+        // An empty repository has no commit yet, so there is no head to report.
+        if (branch == null || branch.isBlank()) {
+            throw new GithubApiException(HttpStatus.UNPROCESSABLE_CONTENT,
+                    "Repository has no default branch yet. It may be empty.");
+        }
+
+        return githubClient.getBranchCommit(githubOwner, repoName, branch).sha();
+    }
 }

@@ -1,5 +1,6 @@
 package com.repository.service.controller;
 
+import com.repository.service.dto.LatestCommit;
 import com.repository.service.dto.RepositoryFileContent;
 import com.repository.service.dto.RepositoryFileResponse;
 import com.repository.service.dto.RepositorySummary;
@@ -50,5 +51,15 @@ public class RepositoryController {
             @PathVariable("sha") String sha)   {
 
         return fileContentService.getFileContent(githubOwner, repoName, sha);
+    }
+
+// ------ GET -> /api/repos/{githubOwner}/{repositoryName}/head ------
+    // Returns the latest commit SHA of the default branch, so the screen can compare it with the indexed commit.
+    @GetMapping("/{githubOwner}/{repoName}/head")
+    public LatestCommit head(
+            @PathVariable("githubOwner") String githubOwner,
+            @PathVariable("repoName") String repoName) {
+
+        return new LatestCommit(repositoryService.latestCommitSha(githubOwner, repoName));
     }
 }

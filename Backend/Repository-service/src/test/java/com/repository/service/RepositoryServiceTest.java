@@ -121,4 +121,13 @@ public class RepositoryServiceTest {
                 .isInstanceOf(IllegalArgumentException.class);
         verifyNoInteractions(githubClient);
     }
+
+    @Test
+    void latestCommitReturnsTheBranchHead() {
+        when(githubClient.getRepository("octocat", "Hello-World")).thenReturn(fakeRepo("master"));
+        when(githubClient.getBranchCommit("octocat", "Hello-World", "master"))
+                .thenReturn(new GithubCommit("head123"));
+
+        assertThat(service.latestCommitSha("octocat", "Hello-World")).isEqualTo("head123");
+    }
 }
