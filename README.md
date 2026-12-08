@@ -122,6 +122,7 @@ Check the index before judging a score. A stale index scores against code that h
 - **The chat model is a 3B model on a 4 GB GPU.** It is the quality ceiling for this machine.
 - **Services check a shared secret.** Only api-gateway knows `GATEWAY_SHARED_SECRET`. Indexing-service and chat-service reject any request without it, so the user header can't be forged from outside. Limits: the secret travels over plain HTTP on localhost, so it is safe only on one computer. Auth-service is not covered by the secret yet. A real deployment would need TLS and network isolation, and a rotated secret.
 - **Public repositories only**, with one shared `GITHUB_TOKEN` rate limit.
+- **Answers can be out of date.** The dashboard compares the indexed commit with the latest default-branch commit and shows a warning when they differ. The check costs two GitHub requests each time a completed repository is opened. It covers only the default branch.
 
 ## Prerequisites
 
