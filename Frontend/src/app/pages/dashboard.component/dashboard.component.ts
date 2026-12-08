@@ -1,4 +1,4 @@
-import { Component, inject, OnDestroy, OnInit, signal } from '@angular/core';
+import { Component, computed, inject, OnDestroy, OnInit, signal } from '@angular/core';
 import { IndexingService } from '../../services/indexing.service';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { RepositoryStatus } from '../../models/indexing.models';
@@ -38,12 +38,22 @@ export class DashboardComponent implements OnInit, OnDestroy{
   // The latest status of the open repository
   readonly status = signal<RepositoryStatus | null>(null);
 
+  // The newest commit on GitHub for the open repository.
+  readonly latestSha = signal<string | null>(null);
+
   // false until the first status answer arrives
   readonly checked = signal(false);
 
   readonly busy = signal(false);
 
   readonly message = signal<string | null>(null);
+
+  // True when the index was built from an older commit than the latest one on GitHub.
+  readonly stale = computed(() => {
+    const s = this.status();
+    const latest = this.latestSha();
+    return !!s && s.status === 'COMPLETED' && !!s.commitSha && !!latest && s.commitSha !== latest;
+  })
 
   // The subscription that keeps checking the status
   private watchSub?: Subscription;
@@ -82,6 +92,7 @@ export class DashboardComponent implements OnInit, OnDestroy{
     this.checked.set(false);
     this.message.set(null);
     this.follow(githubOwner, repoName);
+    this.latestSha.set(null);
   }
 
 // ------ Starts indexing (or re-indexing) and then follows its progress------  
@@ -91,6 +102,7 @@ export class DashboardComponent implements OnInit, OnDestroy{
     this.checked.set(false);
     this.message.set(null);
     this.busy.set(true);
+    this.latestSha.set(null);
 
     this.indexing.start(githubOwner, repoName).subscribe({
       next: () => {
@@ -118,6 +130,7 @@ export class DashboardComponent implements OnInit, OnDestroy{
         // When a job finishes, refresh the list so its badge shows the final state.
         if (s && (s.status === 'COMPLETED' || s.status === 'FAILED')) {
           this.loadRepos();
+          this.checkFreshness(githubOwner, repoName);
         }
       },
       error: (err: unknown) => {
@@ -125,6 +138,20 @@ export class DashboardComponent implements OnInit, OnDestroy{
         this.message.set(readError(err));
       },
     });
+  }
+
+// ------ Asks GitHub for the newest commit. A failure only hides the banner, it never blocks the page. ------  
+  private checkFreshness(githubOwner: string, repoName: string): void {
+    this.latestSha.set(null);
+    this.indexing.latestCommit(githubOwner, repoName).subscribe({
+      next: (sha) => this.latestSha.set(sha),
+      error: () => this.latestSha.set(null),
+    });
+  }
+
+// ------ Shows the first 7 characters of a commit SHA, enough to tell commits apart. ------  
+  shortSha(sha: string | null | undefined): string {
+    return sha ? sha.slice(0, 7) : '';
   }
 }
 

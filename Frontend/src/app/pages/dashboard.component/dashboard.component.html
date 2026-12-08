@@ -90,6 +90,13 @@
             Ready. Indexed at commit {{ status()?.commitSha }}
           </p>
 
+          @if (stale()) {
+            <div class="rounded-md border border-amber-700 bg-amber-950 p-3 text-sm text-amber-200">
+              This repository has changed since it was indexed (indexed at {{ shortSha(status()?.commitSha) }},
+              latest is {{ shortSha(latestSha()) }}). Re-index to update the answers.
+            </div>
+          }
+
           <button type="button" [disabled]="busy()" (click)="start(sel.githubOwner, sel.repoName)" class="rounded-md border border-slate-700 px-4 py-2 hover:bg-slate-800 disabled:opacity-50">
             Re-index
           </button>

@@ -1,6 +1,6 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
-import { catchError, Observable, of, switchMap, takeWhile, throwError, timer } from 'rxjs';
+import { catchError, map, Observable, of, switchMap, takeWhile, throwError, timer } from 'rxjs';
 import { RepositoryStatus } from '../models/indexing.models';
 
 const POLL_MILLISECONDS = 3000;
@@ -39,4 +39,10 @@ export class IndexingService {
     );
   }
 
+// --- The SHA of the newest commit on the repository's default branch. ---  
+  latestCommit(githubOwner: string, repoName: string): Observable<string> {
+    const url = `/api/repos/${encodeURIComponent(githubOwner)}/${encodeURIComponent(repoName)}/head`;
+
+    return this.http.get<{ commitSha: string }>(url).pipe(map(r => r.commitSha));
+  }
 }
