@@ -120,7 +120,7 @@ Check the index before judging a score. A stale index scores against code that h
 - **Correct answers can cite the wrong file.** The model sometimes cites a README for a code question. The reviewed score counts these as correct; the strict score does not.
 - **Citations are checked for existence, not for content.** The code confirms that a label was given to the model, not that the sentence is supported by it. A word-overlap check was tried and removed correct citations.
 - **The chat model is a 3B model on a 4 GB GPU.** It is the quality ceiling for this machine.
-- **Trust between services is by header.** See the header-trust limit below.
+- **Services check a shared secret.** Only api-gateway knows `GATEWAY_SHARED_SECRET`. Indexing-service and chat-service reject any request without it, so the user header can't be forged from outside. Limits: the secret travels over plain HTTP on localhost, so it is safe only on one computer. Auth-service is not covered by the secret yet. A real deployment would need TLS and network isolation, and a rotated secret.
 - **Public repositories only**, with one shared `GITHUB_TOKEN` rate limit.
 
 ## Prerequisites
