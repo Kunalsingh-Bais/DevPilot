@@ -9,7 +9,7 @@ public record GithubRepository (
         String language,
         String visibility,
         @JsonProperty("default_branch") String defaultBranch,
-        Owner githubOwner
+        @JsonProperty("owner") Owner githubOwner
 ) {
 
     public record Owner(String login) {
