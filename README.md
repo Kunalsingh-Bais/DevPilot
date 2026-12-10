@@ -120,7 +120,7 @@ Check the index before judging a score. A stale index scores against code that h
 - **Correct answers can cite the wrong file.** The model sometimes cites a README for a code question. The reviewed score counts these as correct; the strict score does not.
 - **Citations are checked for existence, not for content.** The code confirms that a label was given to the model, not that the sentence is supported by it. A word-overlap check was tried and removed correct citations.
 - **The chat model is a 3B model on a 4 GB GPU.** It is the quality ceiling for this machine.
-- **Every backend service except auth-service checks a shared secret.** Repo-service, indexing-service, and chat-service reject any request without `GATEWAY_SHARED_SECRET`. Auth-service is reached with the session cookie and is not covered yet. The secret travels over plain HTTP on localhost, so it is safe only on one computer. A real deployment would need TLS, network isolation, and secret rotation.
+- **Every backend service checks a shared secret.** Auth-service, repo-service, indexing-service, and chat-service each reject any request without `GATEWAY_SHARED_SECRET`. Only the gateway holds the secret. The secret travels over plain HTTP on localhost, so it is safe only on one computer. A real deployment would need TLS, network isolation, and secret rotation.
 - **Public repositories only**, with one shared `GITHUB_TOKEN` rate limit.
 - **Answers can be out of date.** The dashboard compares the indexed commit with the latest default-branch commit and shows a warning when they differ. The check costs two GitHub requests each time a completed repository is opened. It covers only the default branch.
 
