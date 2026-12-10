@@ -38,7 +38,10 @@ public class SessionIdentityFilter extends OncePerRequestFilter {
 
     public SessionIdentityFilter(@Value("${devpilot.auth-service.base-url}") String authBaseUrl,
                                  @Value("${devpilot.gateway-secret}") String gatewaySecret) {
-        this.authClient = RestClient.builder().baseUrl(authBaseUrl).build();
+        this.authClient = RestClient.builder()
+                .baseUrl(authBaseUrl)
+                .defaultHeader(SECRET_HEADER, gatewaySecret)
+                .build();
         this.gatewaySecret = gatewaySecret;
     }
 
