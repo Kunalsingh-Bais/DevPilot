@@ -1,0 +1,4 @@
+# Build output and IDE files are rebuilt inside the image, so keep them out of the build context.
+target/
+.idea/
+*.iml

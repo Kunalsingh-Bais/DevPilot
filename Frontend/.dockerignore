@@ -1,0 +1,4 @@
+# Installed packages and build output are rebuilt inside the image.
+node_modules/
+dist/
+.angular/
