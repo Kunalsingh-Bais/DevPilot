@@ -1,0 +1,93 @@
+name: devpilot
+
+services:
+  devpilot-db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_DB: devpilot
+      POSTGRES_USER: devpilot
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - devpilot-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U devpilot -d devpilot"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+    # No "ports:" here. The database is reachable only from other containers.
+
+  repository-service:
+    build: ./Backend/Repository-service
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      GATEWAY_SHARED_SECRET: ${GATEWAY_SHARED_SECRET}
+      GITHUB_TOKEN: ${GITHUB_TOKEN}
+      JAVA_TOOL_OPTIONS: -Xmx256m
+    restart: unless-stopped
+
+  indexing-service:
+    build: ./Backend/Indexing-service
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      GATEWAY_SHARED_SECRET: ${GATEWAY_SHARED_SECRET}
+      DB_PASSWORD: ${DB_PASSWORD}
+      JAVA_TOOL_OPTIONS: -Xmx400m
+    # On Linux, this lets the container reach Ollama on the host. Docker Desktop already does this.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      devpilot-db:
+        condition: service_healthy
+      repository-service:
+        condition: service_started
+    restart: unless-stopped
+
+  chat-service:
+    build: ./Backend/Chat-service
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      GATEWAY_SHARED_SECRET: ${GATEWAY_SHARED_SECRET}
+      JAVA_TOOL_OPTIONS: -Xmx256m
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      - indexing-service
+    restart: unless-stopped
+
+  auth-service:
+    build: ./Backend/Auth-service
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      GATEWAY_SHARED_SECRET: ${GATEWAY_SHARED_SECRET}
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL}
+      JAVA_TOOL_OPTIONS: -Xmx256m
+    restart: unless-stopped
+
+  api-gateway:
+    build: ./Backend/Api-gateway
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      GATEWAY_SHARED_SECRET: ${GATEWAY_SHARED_SECRET}
+      JAVA_TOOL_OPTIONS: -Xmx256m
+    depends_on:
+      - repository-service
+      - indexing-service
+      - chat-service
+      - auth-service
+    restart: unless-stopped
+
+  frontend:
+    build: ./Frontend
+    ports:
+      - "8095:80"
+    depends_on:
+      - api-gateway
+    restart: unless-stopped
+
+volumes:
+  devpilot-db-data:
+    external: true
+    name: devpilot_devpilot-db-data
