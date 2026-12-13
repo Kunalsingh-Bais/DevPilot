@@ -8,35 +8,38 @@ This is a learning and portfolio project. It is not production software. The lim
 ## Architecture
 
 ```
-Browser (Angular, localhost:4200)
-   |  relative URLs: /api/..., /login/...  (Angular dev proxy)
-   ▼ 
-API Gateway (8095)
-   |  1. removes any X-DevPilot-User header the browser sent
-   |  2. checks the session cookie with auth-service
-   |  3. adds X-DevPilot-User: <github login>, or returns 401
-   |--- /api/auth/**, /login/oauth2/**  ─► Auth Service (8084)  GitHub OAuth login, session, /me, logout
-   |--- /api/repos/**                  ─► Repository Service (8081)  GitHub REST API (public repos only)
-   |--- /api/indexing/**               ─► Indexing Service (8082)    jobs, chunking, embeddings, search
-   |--- /api/chat/**                   ─► Chat Service (8083)        prompt, chat model, citations
-                                             │
-                    ┌────────────────────────┴───────────────┐
-                    ▼                                        ▼
-         PostgreSQL 16 + pgvector (Docker, 5433)       Ollama (11434)
-         repositories, code_chunks, vectors            nomic-embed-text (embeddings)
-                                                       qwen2.5:3b (chat)
+Your browser
+   │  http://localhost:8095
+   ▼
+frontend (nginx serving Angular, Docker)        ← the only published port
+   │  /api/**, /login/oauth2/**
+   ▼
+api-gateway (Docker)
+   │  checks the session, sets X-DevPilot-User, and adds X-Gateway-Secret
+   ├── auth-service      (Docker)  GitHub OAuth login, session, logout
+   ├── repository-service      (Docker)  the only service that calls GitHub
+   ├── indexing-service  (Docker)  jobs, chunks, embeddings, search
+   └── chat-service      (Docker)  prompts, chat model, citation checks
+          │
+          ├── devpilot-db (Docker)  PostgreSQL 16 with pgvector
+          └── Ollama (on the host)  nomic-embed-text, qwen2.5:3b
 ```
+Only the frontend is published to the host. The gateway, the four services, and the database are reachable only inside Docker's private network. Ollama runs on the host, not in Docker, and the containers reach it through `host.docker.internal`.
 
-### What each service does
+### Ports
 
-| Service            | Port | Responsibility                                                                                                             |
-|--------------------|------|----------------------------------------------------------------------------------------------------------------------------|
-| Angular frontend   | 4200 | Login page, dashboard, chat screen, sign-out                                                                               |
-| API Gateway        | 8095 | Single entry point. Checks the session and sets the trusted user header                                                    |
-| Auth Service       | 8084 | GitHub OAuth login (OAuth App, `read:user` scope only), session cookie, logout with CSRF protection                        |
-| Repository Service | 8081 | The only service that calls GitHub. Lists repositories, file lists, and file contents. Enforces size and binary-file rules |
-| Indexing Service   | 8082 | Background indexing jobs, file filtering, chunking with line numbers, embeddings, pgvector storage, similarity search      |
-| Chat Service       | 8083 | Gets the top code chunks, builds a prompt with labelled excerpts, validates citation labels, builds GitHub links           |
+| Component              | Where it runs | Host port | Purpose                           |
+|------------------------|---------------|-----------|-----------------------------------|
+| edge (Angular + nginx) | Docker        | **8095**  | The only address users open       |
+| api-gateway            | Docker        | none      | Session check and trusted headers |
+| auth-service           | Docker        | none      | GitHub OAuth login                |
+| repo-service           | Docker        | none      | GitHub API calls                  |
+| indexing-service       | Docker        | none      | Jobs, chunks, search              |
+| chat-service           | Docker        | none      | Answers and citations             |
+| devpilot-db            | Docker        | none      | PostgreSQL with pgvector          |
+| Ollama                 | Host          | 11434     | Local models                      |
+
+Running the services from IntelliJ is still possible for development. In that mode, each service uses its own port (8081 to 8084 and 8095 for the gateway), as described in the Development section.
 
 ##  Key decisions
 
@@ -123,22 +126,92 @@ Check the index before judging a score. A stale index scores against code that h
 - **Every backend service checks a shared secret.** Auth-service, repo-service, indexing-service, and chat-service each reject any request without `GATEWAY_SHARED_SECRET`. Only the gateway holds the secret. The secret travels over plain HTTP on localhost, so it is safe only on one computer. A real deployment would need TLS, network isolation, and secret rotation.
 - **Public repositories only**, with one shared `GITHUB_TOKEN` rate limit.
 - **Answers can be out of date.** The dashboard compares the indexed commit with the latest default-branch commit and shows a warning when they differ. The check costs two GitHub requests each time a completed repository is opened. It covers only the default branch.
+- **Runs on one machine by default.** Docker runs everything on your PC, and Ollama runs on the host. Answers depend on your RAM and GPU.
+- **Not yet public.** The stack is reachable only from the machine it runs on. A public deployment needs HTTPS, a public callback URL, secure cookies, and per-user limits.
+- **Ollama is outside the containers.** A missing model or a stopped Ollama shows up as a chat error, not as a failed container.
 
 ## Prerequisites
 
 - Java 21, Node 24 (for Angular), Maven (the `mvnw` wrapper is included), Docker Desktop, and Ollama.
 - A GitHub personal access token with public read access, and a GitHub OAuth App (callback URL `http://localhost:8095/login/oauth2/code/github`).
 
-## Setup
+## Setup (Docker, recommended)
 
-1. **Database.** From `infra/`, run `docker compose up -d`. The database listens on host port 5433.
-2. **Models.** Run `ollama pull nomic-embed-text` and `ollama pull qwen2.5:3b`.
-3. **Environment variables.** Set these in each service's run configuration. Never commit them.
-    - `GITHUB_TOKEN` for repo-service
-    - `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` for auth-service
-4. **Start the services**, in this order: `repo-service` (8081), `indexing-service` (8082), `chat-service` (8083), `auth-service` (8084), `api-gateway` (8095).
-5. **Start the frontend.** From `frontend/`, run `ng serve`, then open `http://localhost:4200`.
-6. **Sign in**, then on the dashboard enter a githubOwner and repository name click **Index**. Wait until the status shows Ready, then ask a question. Repositories you index stay in your list after a refresh.
+### Requirements
+
+- Windows, macOS, or Linux with Docker (Docker Desktop on Windows and macOS)
+- Ollama, installed on the host
+- A GitHub personal access token (public read access) and a GitHub OAuth App
+- About 4 GB of memory for Docker. On Windows, set it in `%UserProfile%\.wslconfig`:
+
+  ```ini
+  [wsl2]
+  memory=4GB
+  processors=4
+  ```
+
+### 1. Install the models on the host
+
+```powershell
+ollama pull nomic-embed-text
+ollama pull qwen2.5:3b
+```
+
+If the containers can't reach Ollama, make it listen beyond localhost (`OLLAMA_HOST=0.0.0.0`), then restart Ollama.
+
+### 2. Create a GitHub OAuth App
+
+Set the **Authorization callback URL** to:
+
+```text
+http://localhost:8095/login/oauth2/code/github
+```
+
+Copy the Client ID and generate a client secret.
+
+### 3. Create your `.env` file
+
+Copy `.env.example` to `.env` at the project root, then fill in your values. `.env` is never committed.
+
+### 4. Start the stack
+
+```powershell
+docker compose up -d --build
+docker compose ps
+```
+
+The first build takes 5 to 15 minutes. Every service should show `Up`, and `devpilot-db` should show `healthy`.
+
+### 5. Use it
+
+Open `http://localhost:8095`, sign in with GitHub, index a public repository on the dashboard, wait for **Ready**, and ask a question.
+
+### Useful commands
+
+```powershell
+docker compose logs --tail 50 chat-service   # one service's recent logs
+docker compose restart indexing-service      # restart one service
+docker compose down                          # stop everything, keep the database volume
+```
+
+Do not run `docker compose down -v` unless you want to delete the database.
+
+### Development (optional)
+
+Each service can also run from IntelliJ with its own run configuration, on the ports listed above. Set the same environment variables in each run configuration. Use `ng serve` in `Frontend/` for the Angular dev server with its proxy, which forwards `/api` to the gateway on port 8095.
+
+## Environment variables
+
+| Variable                | Used by                    | Purpose                                                            |
+|-------------------------|----------------------------|--------------------------------------------------------------------|
+| `DB_PASSWORD`           | database, indexing-service | PostgreSQL password. Set once, when the database volume is created |
+| `GATEWAY_SHARED_SECRET` | every backend service      | Proves a request came through the gateway                          |
+| `GITHUB_TOKEN`          | repository-service         | Raises the GitHub rate limit for repository calls                  |
+| `GITHUB_CLIENT_ID`      | auth-service               | OAuth App client ID                                                |
+| `GITHUB_CLIENT_SECRET`  | auth-service               | OAuth App client secret                                            |
+| `PUBLIC_BASE_URL`       | auth-service               | Public address of the site, used for login redirects               |
+
+Never commit real values. `.env.example` lists the names with placeholder values.
 
 ## Testing
 
@@ -162,16 +235,19 @@ Evaluation tests skip themselves when their services aren't running, so `mvn tes
 
 ```
 DevPilot/
+├── docker-compose.yml        The whole stack. Only the frontend is published
+├── .env.example              Variable names with placeholder values
 ├── Backend/
-|   ├── infra/                 Docker Compose for PostgreSQL with pgvector
-|   ├── Api-gateway/           Spring Cloud Gateway (MVC), session check, header
-|   ├── Auth-service/          GitHub OAuth login, session, logout
-|   ├── Repo-service/          GitHub client, file list, file content
-|   ├── Indexing-service/      jobs, filter, chunker, embeddings, pgvector store, search
-|   ├── Chat-service/          prompt builder, citation check, answer endpoint
-└── Frontend/                  Angular app: login, dashboard, chat, sign-out
+│   ├── Api-gateway/          Session check, trusted headers, routes
+│   ├── Auth-service/         GitHub OAuth login, session, logout
+│   ├── Repository-service/   GitHub client, file list, file content, head commit
+│   ├── Indexing-service/     Jobs, filter, chunker, embeddings, pgvector, search
+│   └── Chat-service/         Prompt builder, citation checks, answer endpoint
+├── Frontend/                 Angular app and its nginx config (fronted)
 └── README.md
 ```
+
+Each backend folder has a multi-stage `Dockerfile`. The database definition lives only in the root `docker-compose.yml`.
 
 ## What I learned building it
 
