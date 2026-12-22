@@ -1,0 +1,16 @@
+{
+    "rewrites": [
+        {
+            "source": "/api/:path*",
+            "destination": "http://ip-172-31-37-55.tail03a4e5.ts.net/api/:path*"
+        },
+        {
+            "source": "/oauth2/:path*",
+            "destination": "https://ip-172-31-37-55.tail03a4e5.ts.net/oauth2/:path*"
+        },
+        {
+            "source": "/login/oauth2/:path*",
+            "destination": "https://ip-172-31-37-55.tail03a4e5.ts.net/login/oauth2/:path*"
+    }
+    ]
+}
