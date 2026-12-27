@@ -10,7 +10,10 @@ import com.chat.service.llm.LlmClient;
 import com.chat.service.prompt.LabeledChunk;
 import com.chat.service.prompt.PromptBuilder;
 import org.springframework.stereotype.Service;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.*;
 
 // The question-answering flow. It holds the rules; the controller only passes requests in.
@@ -31,81 +34,125 @@ public class AnswerService {
         this.llmClient = llmClient;
     }
 
-    public AskResponse ask(String userLogin, String githubOwner, String repoName, String question) {
-        // Step 1: Check the input before doing any expensive work
+    // The normal (non-streaming) answer. It waits for the whole answer, then returns it.
+    public AskResponse ask(String userLogin, String owner, String name, String question) {
+        Prepared prepared = prepare(userLogin, owner, name, question);
+
+        // No excerpts means no model call. The answer is the not-found text.
+        String rawAnswer = prepared.labeled().isEmpty()
+                ? null
+                : llmClient.generate(prepared.prompt().system(), prepared.prompt().user());
+
+        return finish(prepared, rawAnswer);
+    }
+
+    // The streaming answer. It sends events while the model writes, then sends the final checked answer.
+    // Events: "status", "token" (each piece of text), "done" (final answer), "error".
+    public void askStreaming(String userLogin, String owner, String name, String question, SseEmitter emitter) {
+        try {
+            Prepared prepared = prepare(userLogin, owner, name, question);
+            send(emitter, "status", Map.of(
+                    "message", "Found " + prepared.labeled().size() + " code excerpts. Writing answer..."));
+
+            // Each piece of text goes to the browser as the model writes it.
+            String rawAnswer = prepared.labeled().isEmpty()
+                    ? null
+                    : llmClient.stream(prepared.prompt().system(), prepared.prompt().user(),
+                    piece -> send(emitter, "token", Map.of("text", piece)));
+
+            // The same checks as the normal answer. The browser replaces the streamed text with this.
+            send(emitter, "done", finish(prepared, rawAnswer));
+            emitter.complete();
+
+        } catch (RuntimeException ex) {
+            send(emitter, "error", Map.of(
+                    "message", ex.getMessage() == null ? "Unexpected error." : ex.getMessage()));
+            emitter.complete();
+        }
+    }
+
+    // Step A: check the input, confirm the repository is ready, search, and build the prompt.
+    // It never calls the model, so it is safe to run before the answer starts.
+    private Prepared prepare(String userLogin, String owner, String name, String question) {
         if (question == null || question.isBlank()) {
             throw new IllegalArgumentException("question must not be empty");
         }
-
         if (question.length() > MAX_QUESTION_CHARS) {
             throw new IllegalArgumentException("question must be " + MAX_QUESTION_CHARS + " characters or fewer");
         }
-
         String trimmed = question.trim();
 
-        // Step 2: Check repository indexing status
-        RepositoryStatus status = indexingServiceClient.getStatus(userLogin, githubOwner, repoName);
-
+        // Answer only from a finished index. The status also tells us the commit.
+        RepositoryStatus status = indexingServiceClient.getStatus(userLogin, owner, name);
         if (!"COMPLETED".equals(status.status())) {
             throw new IllegalStateException(
                     "Repository is not ready for questions. Current status: " + status.status());
         }
 
-        // Step 3: find the closest code chunks
-        List<SearchHit> hits = indexingServiceClient.search(userLogin, githubOwner, repoName, trimmed, TOP_K);
+        // Find the closest code chunks for this user's copy of the repository.
+        List<SearchHit> hits = indexingServiceClient.search(userLogin, owner, name, trimmed, TOP_K);
 
-        // if nothing was found, say so without calling the model
-        if (hits.isEmpty()) {
-            return new AskResponse(PromptBuilder.NOT_FOUND_TEXT, status.commitSha(), List.of(), List.of(), false);
-        }
-
-        // Step 4: label the chunks C1, C2, ... in the order they were found
+        // Label the chunks C1, C2, ... in the order they were found.
         List<LabeledChunk> labeled = new ArrayList<>();
-        for (int i=0; i < hits.size(); i++) {
+        for (int i = 0; i < hits.size(); i++) {
             labeled.add(new LabeledChunk("C" + (i + 1), hits.get(i)));
         }
 
-        // Step 5: Build the prompt ask the model
-        PromptBuilder.Prompt prompt = PromptBuilder.build(trimmed, labeled);
-        String rawAnswer = llmClient.generate(prompt.system(), prompt.user());
+        // Build the prompt only when there is something to show the model.
+        PromptBuilder.Prompt prompt = labeled.isEmpty() ? null : PromptBuilder.build(trimmed, labeled);
 
-        // Step 6: Remove any citation label we did not give the model
-        List<String> allowedLabels = labeled.stream().map(LabeledChunk::label).toList();
+        return new Prepared(owner, name, status, labeled, prompt);
+    }
+
+    // Step B: check the model's text and build the final answer the user sees.
+    // rawAnswer is null when there were no excerpts, which means "not found".
+    private AskResponse finish(Prepared prepared, String rawAnswer) {
+        String commitSha = prepared.status().commitSha();
+
+        // Nothing was retrieved, so there is nothing to cite. A not-found answer is never grounded.
+        if (rawAnswer == null) {
+            return new AskResponse(PromptBuilder.NOT_FOUND_TEXT, commitSha, List.of(), List.of(), false);
+        }
+
+        // Remove any citation label we never gave the model.
+        List<String> allowedLabels = prepared.labeled().stream().map(LabeledChunk::label).toList();
         CitationValidator.Result validated = CitationValidator.validate(rawAnswer, allowedLabels);
 
-        // A "not found" answer must not carry citations, even when the model added some.
+        // A "not found" answer must not carry citations, even if the model added some.
         boolean notFound = validated.text().contains(PromptBuilder.NOT_FOUND_TEXT);
         String answerText = notFound ? PromptBuilder.NOT_FOUND_TEXT : validated.text();
         List<String> citedLabels = notFound ? List.of() : validated.usedLabels();
 
-        // Step 7: turn each used label into a link to the exact lines on GitHub
-        List<Citation> citations = new ArrayList<>();
+        // Turn each cited label into a GitHub link at the exact commit we indexed.
+        List<AskResponse.Citation> citations = new ArrayList<>();
         for (String label : citedLabels) {
-            SearchHit hit = findByLabel(labeled, label);
-            citations.add(new Citation(
+            SearchHit hit = findByLabel(prepared.labeled(), label);
+            citations.add(new AskResponse.Citation(
                     label,
                     hit.filePath(),
                     hit.startLine(),
                     hit.endLine(),
-                    githubUrl(githubOwner, repoName, status.commitSha(), hit)));
+                    githubUrl(prepared.owner(), prepared.name(), commitSha, hit)));
         }
 
-        // Step 8: Every chunk the search returned is listed; mark only the cited ones
+        // List every chunk the search found. Mark "cited" only for the ones the answer used.
         Set<String> citedSet = new HashSet<>(citedLabels);
-        List<AskResponse.Source> sources = labeled.stream()
+        List<AskResponse.Source> sources = prepared.labeled().stream()
                 .map(l -> new AskResponse.Source(
                         l.label(),
                         l.chunk().filePath(),
                         l.chunk().startLine(),
                         l.chunk().endLine(),
-                        githubUrl(githubOwner, repoName, status.commitSha(), l.chunk()),
+                        githubUrl(prepared.owner(), prepared.name(), commitSha, l.chunk()),
                         citedSet.contains(l.label())))
                 .toList();
 
-        return new AskResponse(answerText, status.commitSha(), citations, sources, !citations.isEmpty());
+        // An answer is grounded only when at least one citation survived the checks.
+        boolean grounded = !citations.isEmpty();
+        return new AskResponse(answerText, commitSha, citations, sources, grounded);
     }
 
-    // Finds the chunk that carries a given label. The label always exists, because we validated it.
+    // Finds the chunk that carries a label. The label always exists, because we validated it.
     private static SearchHit findByLabel(List<LabeledChunk> labeled, String label) {
         return labeled.stream()
                 .filter(l -> l.label().equals(label))
@@ -115,8 +162,28 @@ public class AnswerService {
     }
 
     // Builds a GitHub link to the lines, using the commit we indexed.
-    private static String githubUrl(String githubOwner, String repoName, String commitSha, SearchHit hit) {
+    private static String githubUrl(String owner, String name, String commitSha, SearchHit hit) {
         return "https://github.com/%s/%s/blob/%s/%s#L%d-L%d".formatted(
-                githubOwner, repoName, commitSha, hit.filePath(), hit.startLine(), hit.endLine());
+                owner, name, commitSha, hit.filePath(), hit.startLine(), hit.endLine());
+    }
+
+    // Sends one event to the browser. Wraps the checked exception so it can be used inside a lambda.
+    private static void send(SseEmitter emitter, String eventName, Object data) {
+        try {
+            emitter.send(SseEmitter.event().name(eventName).data(data));
+        } catch (IOException ex) {
+            throw new UncheckedIOException(ex);
+        }
+    }
+
+    // What prepare() hands to finish(): everything needed to build the final answer.
+    // It is private, because only this class uses it.
+    private record Prepared(
+            String owner,
+            String name,
+            RepositoryStatus status,
+            List<LabeledChunk> labeled,
+            PromptBuilder.Prompt prompt
+    ) {
     }
 }
