@@ -39,4 +39,26 @@ public class OllamaLlmClient implements LlmClient{
         }
     }
 
+    @Override
+    public String stream(String systemRules, String userMessage, java.util.function.Consumer<String> onToken) {
+        StringBuilder full = new StringBuilder();
+        try {
+            chatClient.prompt()
+                    .system(systemRules)
+                    .user(userMessage)
+                    .stream()
+                    .content()
+                    .doOnNext(piece -> {
+                        full.append(piece);
+                        onToken.accept(piece);
+                    })
+                    .blockLast();
+            return full.toString();
+        } catch (RuntimeException ex) {
+            log.warn("Chat model stream failed: {}", ex.toString());
+            throw new ChatException(HttpStatus.SERVICE_UNAVAILABLE,
+                    "The chat model failed or is not reachable. Check that Ollama is running.");
+        }
+    }
+
 }
