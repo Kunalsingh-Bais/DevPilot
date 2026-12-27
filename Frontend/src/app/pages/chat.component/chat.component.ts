@@ -3,6 +3,7 @@ import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angula
 import { ChatService } from '../../services/chat.service';
 import { AskResponse } from '../../models/chat.models';
 import { HttpErrorResponse } from '@angular/common/http';
+import { streamAnswer } from '../../services/answer-stream';
 
 // The question panel. It asks about the repository the dashboard selected.
 @Component({
@@ -32,9 +33,11 @@ export class ChatComponent {
   readonly loading = signal(false);
   readonly response = signal<AskResponse | null>(null);
   readonly error = signal<string | null>(null);
+  readonly partial = signal('');
+  readonly status = signal<string | null>(null); 
 
 // ------ Called when the user presses Ask. ------  
-  ask(): void {
+  async ask(): Promise<void> {
     // Don't send an invalid form, and don't send a second question while one is running.
     if (this.form.invalid || this.loading()) {
       this.form.markAllAsTouched();
@@ -49,16 +52,31 @@ export class ChatComponent {
     this.error.set(null);
     this.response.set(null);
 
-    this.chat.ask({ githubOwner: this.githubOwner(), repoName: this.repoName(), question }).subscribe({
-      next: (result) => {
-        this.response.set(result);
-        this.loading.set(false);
+    await streamAnswer(
+      {
+        owner: this.githubOwner(),
+        name: this.repoName(),
+        question,
       },
-      error: (err: unknown) => {
-        this.error.set(this.readError(err));
-        this.loading.set(false);
-      },
-    });
+      {
+        onStatus: (message) => {
+          this.status.set(message);
+        },
+        onToken: (text) => {
+          this.partial.update((current) => current + text);
+        },
+        onDone: (answer) => {
+          this.response.set(answer);
+          this.partial.set('');
+          this.status.set(null);
+          this.loading.set(false);
+        },
+        onError: (message) => {
+          this.error.set(message);
+          this.loading.set(false);
+        },
+      }
+    );
   }
 
 // ------ Turns any failure into a message the user can act on. ------  
