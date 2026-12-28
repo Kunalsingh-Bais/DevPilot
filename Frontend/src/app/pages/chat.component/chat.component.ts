@@ -54,8 +54,8 @@ export class ChatComponent {
 
     await streamAnswer(
       {
-        owner: this.githubOwner(),
-        name: this.repoName(),
+        githubOwner: this.githubOwner(),
+        repoName: this.repoName(),
         question,
       },
       {

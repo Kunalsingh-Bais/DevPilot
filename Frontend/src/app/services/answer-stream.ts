@@ -2,7 +2,11 @@ import { AskResponse } from '../models/chat.models';
 
 // Reads the answer stream from chat-service. Calls back for each status, token, and the final answer.
 export async function streamAnswer(
-  body: { owner: string; name: string; question: string },
+  body: { 
+    githubOwner: string; 
+    repoName: string; 
+    question: string 
+  },
   handlers: {
     onStatus: (message: string) => void;
     onToken: (text: string) => void;
