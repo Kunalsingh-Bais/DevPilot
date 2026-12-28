@@ -17,10 +17,24 @@
   </div>
 
   @if (loading()) {
-    <p class="text-slate-400">
-      Searching the code and asking the model. The first answer can take a minute or two while Ollama loads.
-    </p>
-  }
+  <div class="rounded-xl border border-slate-800 bg-slate-900 p-6">
+    <h3 class="mb-3 text-lg font-semibold">Answer</h3>
+
+    @if (status()) {
+      <p class="mb-3 text-sm text-slate-400">{{ status() }}</p>
+    }
+
+    @if (partial()) {
+      <p class="whitespace-pre-wrap leading-relaxed">{{ partial() }}</p>
+    } @else {
+      <p class="text-slate-400">
+        Searching the code and preparing your answer...
+      </p>
+    }
+
+    <span class="inline-block mt-3 h-4 w-2 animate-pulse bg-indigo-400"></span>
+  </div>
+}
 
   @if (error()) {
     <div class="rounded-md border border-red-800 bg-red-950 p-4 text-red-200">

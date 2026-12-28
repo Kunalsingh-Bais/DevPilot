@@ -51,6 +51,8 @@ export class ChatComponent {
     this.loading.set(true);
     this.error.set(null);
     this.response.set(null);
+    this.partial.set('');
+    this.status.set(null);
 
     await streamAnswer(
       {
