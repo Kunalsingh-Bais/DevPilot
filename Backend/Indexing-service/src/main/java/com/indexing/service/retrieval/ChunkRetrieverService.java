@@ -20,10 +20,10 @@ public class ChunkRetrieverService {
     static final int MAX_LIMIT = 20;     // maximum chunks the caller can request
 
     // How many candidates each search contributes before the lists are merged.
-    static final int CANDIDATES = 20;
+    static final int CANDIDATES = 40;
 
     // Fetch extra candidates before filtering and diversifying results.
-    static final int FETCH = 20;
+    static final int FETCH = 40;
 
     // Maximum number of chunks allowed from one file.
     static final int MAX_PER_FILE = 2;
