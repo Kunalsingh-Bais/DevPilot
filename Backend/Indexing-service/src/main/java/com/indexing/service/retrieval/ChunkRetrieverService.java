@@ -164,10 +164,16 @@ public class ChunkRetrieverService {
         for (RetrievedChunk chunk : ranked) {
 
             // Normalize Windows/Linux path separators.
-            String path = chunk.filePath().replace('\\', '/');
+            String path = chunk.filePath().replace('\\', '/').toLowerCase(Locale.ROOT);
 
             // Test fixtures are not implementation evidence.
-            if (path.contains("src/test/resources/")) {
+            // Ignore test code and test fixtures.
+            if (path.contains("/src/test/")
+                    || path.contains("/__tests__/")
+                    || path.endsWith(".spec.ts")
+                    || path.endsWith(".spec.js")
+                    || path.endsWith(".test.ts")
+                    || path.endsWith(".test.js")) {
                 continue;
             }
 
