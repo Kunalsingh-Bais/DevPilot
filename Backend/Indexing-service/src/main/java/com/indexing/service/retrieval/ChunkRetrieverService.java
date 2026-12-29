@@ -22,6 +22,12 @@ public class ChunkRetrieverService {
     // How many candidates each search contributes before the lists are merged.
     static final int CANDIDATES = 20;
 
+    // Fetch extra candidates before filtering and diversifying results.
+    static final int FETCH = 20;
+
+    // Maximum number of chunks allowed from one file.
+    static final int MAX_PER_FILE = 2;
+
     // The standard constant for Reciprocal Rank Fusion
     private static final int RRF_K = 60;
 
@@ -122,22 +128,65 @@ public class ChunkRetrieverService {
 
         String keywords = toKeywordQuery(question.trim(), githubOwner, repoName);
 
+        List<RetrievedChunk> ranked;
+
         // If the question has no useful words use vector search alone.
         if (hybrid && !keywords.isEmpty()) {
-            return jdbcTemplate.query(HYBRID_SQl, MAPPER,
-                    // Search 1:
-                    vectorText, userLogin, githubOwner, repoName, vectorText, CANDIDATES,
-                    // Search 2
-                    keywords, userLogin, githubOwner, repoName, keywords, CANDIDATES,
-                    // Final list size
-                    limit);
+            ranked = jdbcTemplate.query(HYBRID_SQl, MAPPER, vectorText, userLogin, githubOwner, repoName,
+                    vectorText, CANDIDATES, keywords, userLogin, githubOwner, repoName, keywords, CANDIDATES,
+                    FETCH
+            );
+        }
+        else {
+            // Vector-only search.
+            ranked = jdbcTemplate.query(
+                    SEARCH_SQL,
+                    MAPPER,
+                    vectorText,
+                    userLogin,
+                    githubOwner,
+                    repoName,
+                    vectorText,
+                    FETCH
+            );
         }
 
-        return jdbcTemplate.query(
-                SEARCH_SQL,
-                MAPPER,
-                vectorText, userLogin, githubOwner, repoName, vectorText, limit
-        );
+        // Remove test fixtures and diversify results across files.
+        return diversify(ranked, limit);
+    }
+
+//------ Filters test fixtures and limits chunks from each file ------
+    static List<RetrievedChunk> diversify(List<RetrievedChunk> ranked, int limit) {
+
+        Map<String, Integer> perFile = new HashMap<>();
+        List<RetrievedChunk> kept = new ArrayList<>();
+
+        for (RetrievedChunk chunk : ranked) {
+
+            // Normalize Windows/Linux path separators.
+            String path = chunk.filePath().replace('\\', '/');
+
+            // Test fixtures are not implementation evidence.
+            if (path.contains("src/test/resources/")) {
+                continue;
+            }
+
+            int count = perFile.getOrDefault(path, 0);
+
+            // Allow at most two chunks from one file.
+            if (count >= MAX_PER_FILE) {
+                continue;
+            }
+
+            perFile.put(path, count + 1);
+            kept.add(chunk);
+
+            if (kept.size() == limit) {
+                break;
+            }
+        }
+
+        return kept;
     }
 
 // ------ Turns a question into search words joined with " | " (OR). Only letters and digits are kept ------

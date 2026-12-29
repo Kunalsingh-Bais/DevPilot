@@ -8,6 +8,8 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+import java.util.List;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.AssertionsForClassTypes.assertThatThrownBy;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -39,59 +41,6 @@ class ChunkRetrieverTest {
                 .isInstanceOf(IllegalArgumentException.class);
 
         verifyNoInteractions(jdbcTemplate);
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     }
 
     @Test
@@ -99,5 +48,24 @@ class ChunkRetrieverTest {
         assertThat(ChunkRetrieverService.toKeywordQuery("How does devPilot authenticate users?",
                 "Kunalsingh-Bais", "DevPilot"))
                 .isEqualTo("authenticate | users");
+    }
+
+    @Test
+    void diversifyKeepsTwoChunksPerFileAndSkipsTestFixtures() {
+
+        List<RetrievedChunk> ranked = List.of(
+                new RetrievedChunk(1L, "src/main/java/Big.java", 1, 80, "code", 0.1),
+                new RetrievedChunk(2L, "src/main/java/Big.java", 81, 160, "code", 0.2),
+                new RetrievedChunk(3L, "src/main/java/Big.java", 161, 240, "code", 0.3),
+                new RetrievedChunk(4L, "src/test/resources/questions.txt", 1, 10, "test", 0.4),
+                new RetrievedChunk(5L, "src/main/java/Other.java", 1, 40, "code", 0.5)
+        );
+
+        List<RetrievedChunk> result =
+                ChunkRetrieverService.diversify(ranked, 5);
+
+        assertThat(result)
+                .extracting(RetrievedChunk::id)
+                .containsExactly(1L, 2L, 5L);
     }
 }
