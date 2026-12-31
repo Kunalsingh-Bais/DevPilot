@@ -68,4 +68,27 @@ class ChunkRetrieverTest {
                 .extracting(RetrievedChunk::id)
                 .containsExactly(1L, 2L, 5L);
     }
+
+    @Test
+    void removesQuestionWordsFromKeywordQuery() {
+        assertThat(ChunkRetrieverService.toKeywordQuery(
+                "Explain the chat-service workflow", "x", "y"))
+                .isEqualTo("chat | service | workflow");
+    }
+
+    @Test
+    void removesRepositoryOwnerAndNameFromKeywords() {
+        assertThat(ChunkRetrieverService.toKeywordQuery(
+                "Explain the DevPilot repository workflow",
+                "Kunalsingh-Bais",
+                "DevPilot"))
+                .isEqualTo("repository | workflow");
+    }
+
+    @Test
+    void returnsEmptyWhenQuestionContainsOnlyExcludedWords() {
+        assertThat(ChunkRetrieverService.toKeywordQuery(
+                "Explain the overview", "x", "y"))
+                .isEmpty();
+    }
 }

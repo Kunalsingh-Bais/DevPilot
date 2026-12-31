@@ -36,6 +36,14 @@ public class ChunkRetrieverService {
             "which", "what", "where", "when", "how", "the", "and", "for",
             "are", "does", "that", "this", "with", "its", "into", "from");
 
+    // Words that describe the user's request rather than the code itself.
+    private static final Set<String> QUESTIONS_WORDS = Set.of(
+            "explain", "describe", "summarize", "summary",
+            "overview", "tell", "show", "list", "give", "walk");
+
+    // Remove a keyword if it appears in more than 30% of repository chunks.
+    static final double MAX_WORD_SHARE = 0.30;
+
     // query to search
     private static final String SEARCH_SQL = """
             SELECT c.id, c.file_path, c.start_line, c.end_line, c.content,
@@ -127,6 +135,7 @@ public class ChunkRetrieverService {
         String vectorText = VectorText.toLiteral(queryVector);
 
         String keywords = toKeywordQuery(question.trim(), githubOwner, repoName);
+        keywords = dropCommonWords(keywords, userLogin, githubOwner, repoName);
 
         List<RetrievedChunk> ranked;
 
@@ -168,7 +177,7 @@ public class ChunkRetrieverService {
 
             // Test fixtures are not implementation evidence.
             // Ignore test code and test fixtures.
-            if (path.contains("/src/test/")
+            if (path.contains("src/test/")
                     || path.contains("/__tests__/")
                     || path.endsWith(".spec.ts")
                     || path.endsWith(".spec.js")
@@ -205,10 +214,67 @@ public class ChunkRetrieverService {
 
         List<String> words = new ArrayList<>();
         for (String word : question.toLowerCase(Locale.ROOT).split("[^a-z0-9]+")) {
-            if (word.length() >= 3 && !STOP_WORDS.contains(word) && !excluded.contains(word)) {
+            if (word.length() >= 3
+                    && !STOP_WORDS.contains(word)
+                    && !QUESTIONS_WORDS.contains(word)
+                    && !excluded.contains(word)) {
                 words.add(word);
             }
         }
         return String.join(" | ", words);
+    }
+
+// ------ Removes keywords that appear in too many chunks of this repository ------
+    private String dropCommonWords(String keywords, String userLogin, String githubOwner, String repoName) {
+        if (keywords.isEmpty()) {
+            return keywords;
+        }
+
+        String sql = """
+            WITH repo_chunks AS (
+                SELECT c.file_path, c.content
+                FROM code_chunks c
+                JOIN repositories r ON r.id = c.repository_id
+                WHERE r.user_login = ?
+                  AND r.github_owner = ?
+                  AND r.repo_name = ?
+            ),
+            total AS (
+                SELECT COUNT(*) AS chunk_count
+                FROM repo_chunks
+            ),
+            word_hits AS (
+                SELECT
+                    w.word,
+                    w.ord,
+                    COUNT(*) FILTER (
+                        WHERE to_tsvector(
+                            'english',
+                            c.file_path || ' ' || c.content
+                        ) @@ to_tsquery('english', w.word)
+                    ) AS hits
+                FROM unnest(string_to_array(?, ' | '))
+                     WITH ORDINALITY AS w(word, ord)
+                CROSS JOIN repo_chunks c
+                GROUP BY w.word, w.ord
+            )
+            SELECT string_agg(w.word, ' | ' ORDER BY w.ord)
+            FROM word_hits w
+            CROSS JOIN total t
+            WHERE t.chunk_count > 0
+              AND w.hits::double precision / t.chunk_count <= ?
+            """;
+
+        String filtered = jdbcTemplate.queryForObject(
+                sql,
+                String.class,
+                userLogin,
+                githubOwner,
+                repoName,
+                keywords,
+                MAX_WORD_SHARE
+        );
+
+        return filtered == null ? "" : filtered;
     }
 }
